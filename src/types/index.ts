@@ -54,14 +54,81 @@ export interface NewsletterSubscriber {
   unsubscribedAt?: string;
 }
 
+export interface AdminPermissions {
+  canAccessDashboard: boolean;
+  canManageEnquiries: boolean;
+  canManageNewsletter: boolean;
+  canManageEmails: boolean;
+  canAccessSettings: boolean;
+  canManageAdmins: boolean;
+}
+
 export interface AdminUser {
   _id: string;
   email: string;
   name: string;
-  role: string;
+  role: 'super_admin' | 'admin';
   isActive: boolean;
-  lastLoginAt?: string;
+  mustChangePassword?: boolean;
+  createdBy?: string | null;
+  lastLoginAt?: string | null;
+  passwordChangedAt?: string | null;
   createdAt: string;
+  updatedAt?: string;
+  permissions?: AdminPermissions;
+}
+
+export type AdminActivityActionType =
+  | 'ADMIN_CREATED'
+  | 'ADMIN_UPDATED'
+  | 'ADMIN_DEACTIVATED'
+  | 'ADMIN_REACTIVATED'
+  | 'ADMIN_PASSWORD_RESET'
+  | 'ADMIN_PASSWORD_CHANGED'
+  | 'ADMIN_INVITATION_CREATED'
+  | 'ADMIN_INVITATION_RESENT'
+  | 'ADMIN_INVITATION_REVOKED'
+  | 'ADMIN_INVITATION_ACCEPTED'
+  | 'ADMIN_PASSWORD_RESET_REQUESTED'
+  | 'ADMIN_PASSWORD_RESET_COMPLETED';
+
+export type AdminInvitationStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
+
+export interface AdminInvitationItem {
+  _id: string;
+  email: string;
+  role: 'admin';
+  status: AdminInvitationStatus;
+  invitedBy: string;
+  invitedByName?: string;
+  invitedByEmail?: string;
+  acceptedAdminId?: string | null;
+  resendCount: number;
+  lastSentAt: string;
+  expiresAt: string;
+  acceptedAt?: string | null;
+  revokedAt?: string | null;
+  createdAt: string;
+}
+
+export interface AdminActivityLogItem {
+  _id: string;
+  action: AdminActivityActionType;
+  actorId: string;
+  actorName?: string;
+  actorEmail?: string;
+  targetId: string;
+  targetName?: string;
+  targetEmail?: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface UsersOverviewMetrics {
+  totalAdmins: number;
+  activeAdmins: number;
+  inactiveAdmins: number;
+  recentAdmins: number;
 }
 
 export interface DashboardStats {
@@ -165,6 +232,9 @@ export type EmailType =
   | 'customer_acknowledgement'
   | 'newsletter_welcome'
   | 'newsletter_confirmation'
+  | 'admin_invitation'
+  | 'admin_password_reset'
+  | 'admin_password_changed'
   | 'other';
 
 export type EmailDeliveryStatusType =

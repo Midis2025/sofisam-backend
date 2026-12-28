@@ -3,14 +3,26 @@ import bcrypt from 'bcryptjs';
 import connectToDatabase, { classifyMongoError } from '@/lib/mongodb';
 import Admin from '@/models/Admin';
 import { createSession } from '@/lib/auth';
-import { registerSuperAdminSchema } from '@/lib/validation';
-import { checkRateLimit, recordFailedAttempt, clearRateLimit } from '@/lib/rateLimit';
+import { registerSuperAdminSchema, safeParseJsonObject } from '@/lib/validation';
+import {
+  checkRateLimit,
+  recordFailedAttempt,
+  clearRateLimit,
+  getClientIp,
+  getRateLimitKey,
+} from '@/lib/rateLimit';
+import { verifyAdminCsrf } from '@/lib/csrf';
 
 export async function POST(request: NextRequest) {
   try {
-    const forwardedFor = request.headers.get('x-forwarded-for');
-    const realIp = request.headers.get('x-real-ip');
-    const clientIp = forwardedFor ? forwardedFor.split(',')[0].trim() : realIp || '127.0.0.1';
+    // 0. CSRF / Origin validation
+    const csrfError = verifyAdminCsrf(request);
+    if (csrfError) {
+      return csrfError;
+    }
+
+    const clientIp = getClientIp(request);
+    const rateLimitKey = getRateLimitKey('adminRegister', clientIp);
 
     // 1. Verify ADMIN_REGISTRATION_ENABLED flag
     if (process.env.ADMIN_REGISTRATION_ENABLED !== 'true') {
@@ -20,18 +32,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Rate limiting on registration attempts
-    const rateLimit = await checkRateLimit(clientIp);
-    if (!rateLimit.allowed) {
-      return NextResponse.json(
-        {
-          error: `Too many registration attempts. Please wait ${rateLimit.retryAfterSeconds} seconds before trying again.`,
-        },
-        { status: 429 }
-      );
-    }
-
-    // 3. Connect to database
+    // 2. Connect to database BEFORE rate-limit check so persistent MongoDB records are checked
     try {
       await connectToDatabase();
     } catch (dbErr: unknown) {
@@ -46,6 +47,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 3. Rate limiting on registration attempts (namespaced separately from login)
+    const rateLimit = await checkRateLimit(rateLimitKey);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many registration attempts. Please wait ${rateLimit.retryAfterSeconds} seconds before trying again.`,
+        },
+        { status: 429 }
+      );
+    }
+
     // 4. Ensure no Super Admin exists in MongoDB
     const existingSuperAdmin = await Admin.findOne({ role: 'super_admin' }).select('_id').lean();
     if (existingSuperAdmin) {
@@ -56,12 +68,19 @@ export async function POST(request: NextRequest) {
     }
 
     // 5. Parse & Validate request body (Full Name, Email, Password, Confirm Password)
-    const body = await request.json();
-    const validation = registerSuperAdminSchema.safeParse(body);
+    const parsedJson = await safeParseJsonObject(
+      request,
+      'Invalid JSON request payload.'
+    );
+    if (!parsedJson.success) {
+      return NextResponse.json({ error: parsedJson.error }, { status: 400 });
+    }
+
+    const validation = registerSuperAdminSchema.safeParse(parsedJson.data);
 
     if (!validation.success) {
       const firstError = validation.error.issues[0]?.message || 'Invalid registration form input.';
-      await recordFailedAttempt(clientIp);
+      await recordFailedAttempt(rateLimitKey);
       return NextResponse.json({ error: firstError }, { status: 400 });
     }
 
@@ -70,7 +89,7 @@ export async function POST(request: NextRequest) {
     // 6. Check if email is already taken
     const existingEmail = await Admin.findOne({ email }).select('_id').lean();
     if (existingEmail) {
-      await recordFailedAttempt(clientIp);
+      await recordFailedAttempt(rateLimitKey);
       return NextResponse.json(
         { error: 'An account with this email address already exists.' },
         { status: 409 }
@@ -106,7 +125,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 9. Clear rate limits upon successful registration
-    await clearRateLimit(clientIp);
+    await clearRateLimit(rateLimitKey);
 
     // 10. Automatically establish authenticated session
     await createSession({

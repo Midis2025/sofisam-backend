@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, toAuthErrorResponse } from '@/lib/auth';
 import connectToDatabase from '@/lib/mongodb';
 import Enquiry from '@/models/Enquiry';
 
@@ -275,10 +275,8 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error fetching dashboard analytics:', error);
     return NextResponse.json({ error: 'Failed to load analytics' }, { status: 500 });
   }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, toAuthErrorResponse } from '@/lib/auth';
+import { verifyAdminCsrf } from '@/lib/csrf';
 import connectToDatabase from '@/lib/mongodb';
 import NewsletterSubscriber from '@/models/NewsletterSubscriber';
 
@@ -17,6 +18,11 @@ const UpdateSchema = z.object({
 
 export async function PATCH(req: NextRequest, { params }: RouteContext) {
   try {
+    const csrfError = verifyAdminCsrf(req);
+    if (csrfError) {
+      return csrfError;
+    }
+
     await requireAdmin();
     await connectToDatabase();
 
@@ -65,10 +71,8 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
       },
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error updating newsletter subscriber:', error);
     return NextResponse.json({ error: 'Failed to update subscriber' }, { status: 500 });
   }
@@ -76,6 +80,11 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
 
 export async function DELETE(req: NextRequest, { params }: RouteContext) {
   try {
+    const csrfError = verifyAdminCsrf(req);
+    if (csrfError) {
+      return csrfError;
+    }
+
     await requireAdmin();
     await connectToDatabase();
 
@@ -95,10 +104,8 @@ export async function DELETE(req: NextRequest, { params }: RouteContext) {
       data: { id: result._id.toString(), email: result.email },
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error deleting newsletter subscriber:', error);
     return NextResponse.json({ error: 'Failed to remove subscriber' }, { status: 500 });
   }

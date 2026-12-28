@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import mongoose from 'mongoose';
-import { requireAdmin } from '@/lib/auth';
+import { requireSuperAdmin, toAuthErrorResponse } from '@/lib/auth';
 import connectToDatabase from '@/lib/mongodb';
 import EmailLog from '@/models/EmailLog';
 
@@ -12,7 +12,7 @@ interface RouteContext {
 
 export async function GET(req: NextRequest, { params }: RouteContext) {
   try {
-    await requireAdmin();
+    await requireSuperAdmin();
     await connectToDatabase();
 
     const { id } = await params;
@@ -68,10 +68,8 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
       data: formatted,
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error fetching email details:', error);
     return NextResponse.json({ error: 'Failed to retrieve email record' }, { status: 500 });
   }

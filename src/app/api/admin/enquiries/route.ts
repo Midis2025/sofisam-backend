@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, toAuthErrorResponse } from '@/lib/auth';
 import connectToDatabase from '@/lib/mongodb';
 import Enquiry from '@/models/Enquiry';
+import { parsePaginationParams } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,8 +18,10 @@ export async function GET(req: NextRequest) {
     const priority = searchParams.get('priority');
     const dateRange = searchParams.get('dateRange');
     const sortBy = searchParams.get('sortBy') || 'newest';
-    const page = Math.max(parseInt(searchParams.get('page') || '1', 10), 1);
-    const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '10', 10), 1), 100);
+    const { page, limit, skip } = parsePaginationParams(searchParams, {
+      defaultLimit: 10,
+      maxLimit: 100,
+    });
 
     // Build Mongo query filter
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -70,8 +73,6 @@ export async function GET(req: NextRequest) {
     // Sort condition
     const sortOrder: Record<string, 1 | -1> =
       sortBy === 'oldest' ? { submittedAt: 1 } : { submittedAt: -1 };
-
-    const skip = (page - 1) * limit;
 
     const [total, enquiries] = await Promise.all([
       Enquiry.countDocuments(filter),
@@ -128,10 +129,8 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error fetching enquiries:', error);
     return NextResponse.json({ error: 'Failed to load enquiries' }, { status: 500 });
   }

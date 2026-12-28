@@ -1,6 +1,7 @@
 import { Resend } from 'resend';
 import EmailLog from '@/models/EmailLog';
 import connectToDatabase from '@/lib/mongodb';
+import { isConfiguredResendApiKey } from '@/lib/env-validation';
 
 export interface ReconcileResult {
   totalChecked: number;
@@ -21,8 +22,8 @@ export interface ReconcileResult {
 export async function reconcileEmailsWithResend(targetId?: string): Promise<ReconcileResult> {
   await connectToDatabase();
 
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey || apiKey.includes('REPLACE_WITH')) {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (!apiKey || !isConfiguredResendApiKey(apiKey)) {
     throw new Error('RESEND_API_KEY is not configured');
   }
 

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, toAuthErrorResponse } from '@/lib/auth';
+import { verifyAdminCsrf } from '@/lib/csrf';
 import connectToDatabase from '@/lib/mongodb';
 import Enquiry, { IEnquiry } from '@/models/Enquiry';
 
@@ -74,10 +75,8 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
       data: formatEnquiry(enquiry),
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error fetching enquiry by ID:', error);
     return NextResponse.json({ error: 'Failed to retrieve enquiry' }, { status: 500 });
   }
@@ -93,6 +92,11 @@ const UpdateSchema = z.object({
 
 export async function PATCH(req: NextRequest, { params }: RouteContext) {
   try {
+    const csrfError = verifyAdminCsrf(req);
+    if (csrfError) {
+      return csrfError;
+    }
+
     await requireAdmin();
     await connectToDatabase();
 
@@ -139,10 +143,8 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
       data: formatEnquiry(enquiry),
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error updating enquiry:', error);
     return NextResponse.json({ error: 'Failed to update enquiry' }, { status: 500 });
   }
@@ -150,6 +152,11 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
 
 export async function DELETE(req: NextRequest, { params }: RouteContext) {
   try {
+    const csrfError = verifyAdminCsrf(req);
+    if (csrfError) {
+      return csrfError;
+    }
+
     await requireAdmin();
     await connectToDatabase();
 
@@ -167,10 +174,8 @@ export async function DELETE(req: NextRequest, { params }: RouteContext) {
       data: { id: result._id.toString(), reference: result.enquiryReference },
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error deleting enquiry:', error);
     return NextResponse.json({ error: 'Failed to delete enquiry' }, { status: 500 });
   }

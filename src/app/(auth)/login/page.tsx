@@ -60,8 +60,12 @@ function LoginForm() {
         throw new Error(data.error || 'Authentication failed');
       }
 
-      // Success -> Redirect to intended destination
-      router.push(redirectTo);
+      // Success -> Redirect to mandatory password change or intended destination
+      if (data.admin?.mustChangePassword) {
+        router.push('/change-password');
+      } else {
+        router.push(redirectTo);
+      }
       router.refresh();
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -123,6 +127,12 @@ function LoginForm() {
             <label className="block text-xs font-semibold text-[#171717]">
               Password
             </label>
+            <Link
+              href="/forgot-password"
+              className="text-[11px] font-medium text-[#7A5D33] hover:text-[#C7A46A] hover:underline"
+            >
+              Forgot password?
+            </Link>
           </div>
           <div className="relative">
             <Input

@@ -16,11 +16,20 @@ import {
   renderThankYouEmailHtml,
   renderThankYouEmailText,
 } from '@/lib/email-templates/thank-you';
+import {
+  renderAdminInvitationEmailHtml,
+  renderAdminInvitationEmailText,
+  renderPasswordChangedEmailHtml,
+  renderPasswordChangedEmailText,
+  renderPasswordResetEmailHtml,
+  renderPasswordResetEmailText,
+} from '@/lib/email-templates/admin-auth';
 import { getEmailLogoHtml } from '@/lib/email-branding';
+import { isConfiguredResendApiKey } from '@/lib/env-validation';
 
 export function getResendClient(): Resend | null {
   const key = process.env.RESEND_API_KEY?.trim();
-  if (!key || key.includes('REPLACE_WITH') || key.includes('re_your_')) return null;
+  if (!key || !isConfiguredResendApiKey(key)) return null;
   return new Resend(key);
 }
 
@@ -153,7 +162,8 @@ export async function dispatchAndLogEmail(options: LogDispatchOptions): Promise<
     return { success: false, error: errorMsg, emailLogId: logId || undefined };
   }
 
-  // 3. Send email via Resend API
+  // 3. Send email via Resend API (strictly separated from post-send EmailLog persistence)
+  let resendId: string;
   try {
     const { data, error } = await options.executeSend();
 
@@ -161,52 +171,33 @@ export async function dispatchAndLogEmail(options: LogDispatchOptions): Promise<
       const errText = error?.message || 'Resend rejected the transmission request';
       console.error(`[Email Service] Resend API error for ${options.recipient}:`, errText);
       if (logId) {
-        await EmailLog.findByIdAndUpdate(logId, {
-          status: 'failed',
-          failedAt: new Date(),
-          lastEventAt: new Date(),
-          errorMessage: errText,
-          $push: {
-            events: {
-              eventType: 'email.failed',
-              timestamp: new Date(),
-              details: `Resend error: ${errText}`,
+        try {
+          await EmailLog.findByIdAndUpdate(logId, {
+            status: 'failed',
+            failedAt: new Date(),
+            lastEventAt: new Date(),
+            errorMessage: errText,
+            $push: {
+              events: {
+                eventType: 'email.failed',
+                timestamp: new Date(),
+                details: `Resend error: ${errText}`,
+              },
+              eventHistory: {
+                eventType: 'email.failed',
+                timestamp: new Date(),
+                details: `Resend error: ${errText}`,
+              },
             },
-            eventHistory: {
-              eventType: 'email.failed',
-              timestamp: new Date(),
-              details: `Resend error: ${errText}`,
-            },
-          },
-        });
+          });
+        } catch (logUpdateErr) {
+          console.error('[Email Logging] Failed to record EmailLog failure status:', logUpdateErr);
+        }
       }
       return { success: false, error: errText, emailLogId: logId || undefined };
     }
 
-    // Successfully accepted by Resend
-    const resendId = data.id;
-    if (logId) {
-      await EmailLog.findByIdAndUpdate(logId, {
-        resendEmailId: resendId,
-        status: 'sent',
-        sentAt: new Date(),
-        lastEventAt: new Date(),
-        $push: {
-          events: {
-            eventType: 'email.sent',
-            timestamp: new Date(),
-            details: `Accepted by Resend API (ID: ${resendId})`,
-          },
-          eventHistory: {
-            eventType: 'email.sent',
-            timestamp: new Date(),
-            details: `Accepted by Resend API (ID: ${resendId})`,
-          },
-        },
-      });
-    }
-
-    return { success: true, resendEmailId: resendId, emailLogId: logId || undefined };
+    resendId = data.id;
   } catch (sendErr: unknown) {
     const errText = (sendErr as Error)?.message || 'Unexpected exception during dispatch';
     console.error(`[Email Service] Dispatch exception for ${options.recipient}:`, sendErr);
@@ -236,6 +227,37 @@ export async function dispatchAndLogEmail(options: LogDispatchOptions): Promise<
     }
     return { success: false, error: errText, emailLogId: logId || undefined };
   }
+
+  // 4. Persist sent status separately; DB log failure must NOT mark a successful send as failed
+  if (logId) {
+    try {
+      await EmailLog.findByIdAndUpdate(logId, {
+        resendEmailId: resendId,
+        status: 'sent',
+        sentAt: new Date(),
+        lastEventAt: new Date(),
+        $push: {
+          events: {
+            eventType: 'email.sent',
+            timestamp: new Date(),
+            details: `Accepted by Resend API (ID: ${resendId})`,
+          },
+          eventHistory: {
+            eventType: 'email.sent',
+            timestamp: new Date(),
+            details: `Accepted by Resend API (ID: ${resendId})`,
+          },
+        },
+      });
+    } catch (logUpdateErr) {
+      console.error(
+        `[Email Logging] Email accepted by Resend (${resendId}) but post-send EmailLog update failed:`,
+        logUpdateErr
+      );
+    }
+  }
+
+  return { success: true, resendEmailId: resendId, emailLogId: logId || undefined };
 }
 
 export interface SendEnquiryEmailsArgs {
@@ -646,6 +668,132 @@ export async function sendTestThankYouEmail(
     sender: SENDER_EMAIL,
     subject,
     status: dispatch.success ? 'sent' : 'failed',
+    error: dispatch.error,
+  };
+}
+
+export async function sendAdminInvitationEmail(params: {
+  recipient: string;
+  invitedByName: string;
+  activationUrl: string;
+  expiresAt: Date;
+  isResend?: boolean;
+}): Promise<{ success: boolean; emailLogId?: string; error?: string }> {
+  const SENDER_EMAIL = getSenderEmail();
+  const resend = getResendClient();
+  const subject = params.isResend
+    ? 'Reminder: Your SOFISAM Administrator Invitation'
+    : 'You Are Invited to SOFISAM Administration Portal';
+
+  const html = renderAdminInvitationEmailHtml(params);
+  const text = renderAdminInvitationEmailText(params);
+
+  const dispatch = await dispatchAndLogEmail({
+    recipient: params.recipient,
+    sender: SENDER_EMAIL,
+    subject,
+    emailType: 'admin_invitation',
+    executeSend: () => {
+      if (!resend) {
+        return Promise.resolve({
+          data: null,
+          error: { message: 'Resend client is not initialized (missing or invalid RESEND_API_KEY)' },
+        });
+      }
+      return resend.emails.send({
+        from: SENDER_EMAIL,
+        to: params.recipient,
+        subject,
+        html,
+        text,
+      });
+    },
+  });
+
+  return {
+    success: dispatch.success,
+    emailLogId: dispatch.emailLogId,
+    error: dispatch.error,
+  };
+}
+
+export async function sendPasswordResetEmail(params: {
+  recipient: string;
+  recipientName: string;
+  resetUrl: string;
+  expiresAt: Date;
+}): Promise<{ success: boolean; emailLogId?: string; error?: string }> {
+  const SENDER_EMAIL = getSenderEmail();
+  const resend = getResendClient();
+  const subject = 'Reset Your SOFISAM Administrator Password';
+  const html = renderPasswordResetEmailHtml(params);
+  const text = renderPasswordResetEmailText(params);
+
+  const dispatch = await dispatchAndLogEmail({
+    recipient: params.recipient,
+    sender: SENDER_EMAIL,
+    subject,
+    emailType: 'admin_password_reset',
+    executeSend: () => {
+      if (!resend) {
+        return Promise.resolve({
+          data: null,
+          error: { message: 'Resend client is not initialized (missing or invalid RESEND_API_KEY)' },
+        });
+      }
+      return resend.emails.send({
+        from: SENDER_EMAIL,
+        to: params.recipient,
+        subject,
+        html,
+        text,
+      });
+    },
+  });
+
+  return {
+    success: dispatch.success,
+    emailLogId: dispatch.emailLogId,
+    error: dispatch.error,
+  };
+}
+
+export async function sendPasswordChangedConfirmationEmail(params: {
+  recipient: string;
+  recipientName: string;
+  changedAt: Date;
+}): Promise<{ success: boolean; emailLogId?: string; error?: string }> {
+  const SENDER_EMAIL = getSenderEmail();
+  const resend = getResendClient();
+  const subject = 'Security Notice: Your SOFISAM Admin Password Was Changed';
+  const html = renderPasswordChangedEmailHtml(params);
+  const text = renderPasswordChangedEmailText(params);
+
+  const dispatch = await dispatchAndLogEmail({
+    recipient: params.recipient,
+    sender: SENDER_EMAIL,
+    subject,
+    emailType: 'admin_password_changed',
+    executeSend: () => {
+      if (!resend) {
+        return Promise.resolve({
+          data: null,
+          error: { message: 'Resend client is not initialized (missing or invalid RESEND_API_KEY)' },
+        });
+      }
+      return resend.emails.send({
+        from: SENDER_EMAIL,
+        to: params.recipient,
+        subject,
+        html,
+        text,
+      });
+    },
+  });
+
+  return {
+    success: dispatch.success,
+    emailLogId: dispatch.emailLogId,
     error: dispatch.error,
   };
 }

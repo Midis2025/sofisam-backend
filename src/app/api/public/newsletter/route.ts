@@ -3,7 +3,9 @@ import { z } from 'zod';
 import connectToDatabase from '@/lib/mongodb';
 import NewsletterSubscriber from '@/models/NewsletterSubscriber';
 import { getCorsHeaders, handleCorsPreflight } from '@/lib/cors';
-import { checkRateLimit, recordFailedAttempt } from '@/lib/rateLimit';
+import { safeParseJsonObject } from '@/lib/validation';
+import { checkRateLimit, getClientIp, getRateLimitKey, recordFailedAttempt } from '@/lib/rateLimit';
+import { scheduleBackgroundTask } from '@/lib/background';
 import { sendNewsletterConfirmation } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
@@ -25,12 +27,22 @@ export async function POST(request: NextRequest) {
   const corsHeaders = getCorsHeaders(origin);
 
   try {
-    const forwardedFor = request.headers.get('x-forwarded-for');
-    const realIp = request.headers.get('x-real-ip');
-    const clientIp = forwardedFor ? forwardedFor.split(',')[0].trim() : realIp || '127.0.0.1';
+    const clientIp = getClientIp(request);
+    const rateLimitKey = getRateLimitKey('publicNewsletter', clientIp);
 
-    // Rate limiting: max 10 attempts per 15 minutes per IP
-    const rateLimit = await checkRateLimit(`public_news_${clientIp}`);
+    // Connect to database BEFORE rate-limit check so cold starts evaluate persistent MongoDB records
+    try {
+      await connectToDatabase();
+    } catch (dbErr: unknown) {
+      console.error('Database connection failed in public newsletter route:', dbErr);
+      return NextResponse.json(
+        { error: 'Database service unavailable. Please try again later.' },
+        { status: 503, headers: corsHeaders }
+      );
+    }
+
+    // Rate limiting: max 5 invalid attempts per 15 minutes per IP (see src/lib/rateLimit.ts)
+    const rateLimit = await checkRateLimit(rateLimitKey);
     if (!rateLimit.allowed) {
       return NextResponse.json(
         { error: 'Too many requests. Please wait a moment.' },
@@ -38,10 +50,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const parsedJson = await safeParseJsonObject(request, 'Invalid newsletter request payload.');
+    if (!parsedJson.success) {
+      return NextResponse.json(
+        { error: parsedJson.error },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    const body = parsedJson.data;
 
     // Honeypot check
-    if (body._hp && body._hp.trim().length > 0) {
+    if (typeof body._hp === 'string' && body._hp.trim().length > 0) {
       return NextResponse.json(
         { success: true, message: 'Thank you for subscribing.' },
         { status: 200, headers: corsHeaders }
@@ -50,15 +70,12 @@ export async function POST(request: NextRequest) {
 
     const parsed = newsletterSchema.safeParse(body);
     if (!parsed.success) {
-      await recordFailedAttempt(`public_news_${clientIp}`);
+      await recordFailedAttempt(rateLimitKey);
       const firstErr = parsed.error.issues[0]?.message || 'Invalid email address.';
       return NextResponse.json({ error: firstErr }, { status: 400, headers: corsHeaders });
     }
 
     const { email, consent, sourcePage } = parsed.data;
-
-    // Connect to database
-    await connectToDatabase();
 
     const existing = await NewsletterSubscriber.findOne({ email });
     if (existing) {
@@ -78,7 +95,9 @@ export async function POST(request: NextRequest) {
         existing.unsubscribedAt = undefined;
         await existing.save();
 
-        sendNewsletterConfirmation(email).catch(console.error);
+        scheduleBackgroundTask('newsletter-resubscribe-email', async () => {
+          await sendNewsletterConfirmation(email);
+        });
 
         return NextResponse.json(
           {
@@ -101,8 +120,10 @@ export async function POST(request: NextRequest) {
 
     await newSubscriber.save();
 
-    // Send confirmation email
-    sendNewsletterConfirmation(email).catch(console.error);
+    // Schedule confirmation email via Next.js after()
+    scheduleBackgroundTask('newsletter-subscribe-email', async () => {
+      await sendNewsletterConfirmation(email);
+    });
 
     return NextResponse.json(
       {

@@ -1,12 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth';
+import { requireSuperAdmin, toAuthErrorResponse } from '@/lib/auth';
+import { verifyAdminCsrf } from '@/lib/csrf';
 import { reconcileEmailsWithResend } from '@/lib/email-reconciliation';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAdmin();
+    const csrfError = verifyAdminCsrf(req);
+    if (csrfError) {
+      return csrfError;
+    }
+
+    await requireSuperAdmin();
 
     let targetId: string | undefined;
     try {
@@ -24,13 +30,11 @@ export async function POST(req: NextRequest) {
       data: result,
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error reconciling email logs:', error);
     return NextResponse.json(
-      { error: err?.message || 'Failed to reconcile email logs' },
+      { error: 'Failed to reconcile email logs. Please try again later.' },
       { status: 500 }
     );
   }

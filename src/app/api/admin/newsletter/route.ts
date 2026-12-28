@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, toAuthErrorResponse } from '@/lib/auth';
 import connectToDatabase from '@/lib/mongodb';
 import NewsletterSubscriber from '@/models/NewsletterSubscriber';
+import { parsePaginationParams } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +15,10 @@ export async function GET(req: NextRequest) {
     const search = (searchParams.get('search') || '').trim();
     const status = searchParams.get('status');
     const sortBy = searchParams.get('sortBy') || 'newest';
-    const page = Math.max(parseInt(searchParams.get('page') || '1', 10), 1);
-    const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '10', 10), 1), 100);
+    const { page, limit, skip } = parsePaginationParams(searchParams, {
+      defaultLimit: 10,
+      maxLimit: 100,
+    });
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const filter: Record<string, any> = {};
@@ -31,8 +34,6 @@ export async function GET(req: NextRequest) {
 
     const sortOrder: Record<string, 1 | -1> =
       sortBy === 'oldest' ? { subscribedAt: 1 } : { subscribedAt: -1 };
-
-    const skip = (page - 1) * limit;
 
     const [totalMatching, subscribers, totalAll, activeCount, unsubscribedCount] =
       await Promise.all([
@@ -73,10 +74,8 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error fetching newsletter subscribers:', error);
     return NextResponse.json({ error: 'Failed to load subscribers' }, { status: 500 });
   }

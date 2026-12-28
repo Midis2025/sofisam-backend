@@ -5,6 +5,8 @@ import EmailLog from '@/models/EmailLog';
 import EmailWebhookEvent from '@/models/EmailWebhookEvent';
 import Enquiry from '@/models/Enquiry';
 import { EmailDeliveryStatusType } from '@/types';
+import { sanitizeSensitiveUrl, sanitizeWebhookPayload } from '@/lib/tokens';
+import { isConfiguredResendWebhookSecret } from '@/lib/env-validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,9 +45,9 @@ interface ResendWebhookPayload {
 }
 
 export async function POST(req: NextRequest) {
-  const webhookSecret = process.env.RESEND_WEBHOOK_SECRET;
+  const webhookSecret = process.env.RESEND_WEBHOOK_SECRET?.trim();
 
-  if (!webhookSecret) {
+  if (!webhookSecret || !isConfiguredResendWebhookSecret(webhookSecret)) {
     console.warn('[Resend Webhook] RESEND_WEBHOOK_SECRET is not configured.');
     return NextResponse.json(
       { error: 'Webhook secret is not configured on this server.' },
@@ -90,7 +92,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Invalid signature: ${msg}` }, { status: 401 });
   }
 
-  const { type: eventType, created_at: eventTimeStr, data } = eventPayload;
+  const { type: eventType, created_at: eventTimeStr, data: rawData } = eventPayload;
+  const sanitizedPayload = sanitizeWebhookPayload(eventPayload);
+  const data = sanitizeWebhookPayload(rawData);
   const resendEmailId = data?.email_id;
   const eventDate = eventTimeStr ? new Date(eventTimeStr) : new Date();
 
@@ -111,12 +115,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Record webhook receipt in EmailWebhookEvent
+  // Record sanitized webhook receipt in EmailWebhookEvent (no raw token query params)
   const webhookRecord = new EmailWebhookEvent({
     eventId: svixId,
     eventType,
     resendEmailId,
-    payload: eventPayload as unknown as Record<string, unknown>,
+    payload: sanitizedPayload as unknown as Record<string, unknown>,
     processedAt: new Date(),
     processingStatus: 'success',
   });
@@ -192,13 +196,18 @@ export async function POST(req: NextRequest) {
       emailLog.openedCount = (emailLog.openedCount || 0) + 1;
       break;
 
-    case 'email.clicked':
+    case 'email.clicked': {
       targetStatus = 'delivered';
-      timelineDetail = `Recipient clicked link in email${data?.click?.link ? `: ${data.click.link}` : ''}`;
+      const safeLink =
+        typeof data?.click?.link === 'string'
+          ? sanitizeSensitiveUrl(data.click.link)
+          : '';
+      timelineDetail = `Recipient clicked link in email${safeLink ? `: ${safeLink}` : ''}`;
       if (!emailLog.deliveredAt) emailLog.deliveredAt = eventDate;
       if (!emailLog.clickedAt) emailLog.clickedAt = eventDate;
       emailLog.clickedCount = (emailLog.clickedCount || 0) + 1;
       break;
+    }
 
     default:
       timelineDetail = `Received Resend event: ${eventType}`;

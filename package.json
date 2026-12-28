@@ -6,14 +6,15 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx --tsconfig tsconfig.json tests/auth-rbac-session.test.ts && tsx --tsconfig tsconfig.json tests/phase3-user-management.test.ts && tsx --tsconfig tsconfig.json tests/phase4-invitations-recovery.test.ts && tsx --tsconfig tsconfig.json tests/phase4_1-hardening.test.ts && tsx --tsconfig tsconfig.json tests/phase4_1_1-security-hardening.test.ts && tsx --tsconfig tsconfig.json tests/phase4_4_1-config-hardening.test.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
     "jose": "^6.2.17",
     "lucide-react": "^1.74.0",
-    "mongoose": "^9.12.2",
+    "mongoose": "^9.13.7",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",

@@ -13,6 +13,7 @@ export default function EmailsPage() {
     <DashboardLayout
       title="Email Monitoring &amp; Delivery"
       subtitle="Track Resend dispatches, webhook delivery receipts, and live branded email templates"
+      requiredRole="super_admin"
     >
       <div className="w-full space-y-6">
         {/* Navigation Tabs */}

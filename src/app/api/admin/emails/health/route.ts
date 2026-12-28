@@ -1,24 +1,26 @@
 import { NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth';
+import { requireSuperAdmin, toAuthErrorResponse } from '@/lib/auth';
 import connectToDatabase from '@/lib/mongodb';
 import EmailLog from '@/models/EmailLog';
 import EmailWebhookEvent from '@/models/EmailWebhookEvent';
+import {
+  isConfiguredResendApiKey,
+  isConfiguredResendWebhookSecret,
+} from '@/lib/env-validation';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    await requireAdmin();
+    await requireSuperAdmin();
     await connectToDatabase();
 
     const resendApiKey = process.env.RESEND_API_KEY;
     const webhookSecret = process.env.RESEND_WEBHOOK_SECRET;
     const senderEmail = process.env.RESEND_FROM_EMAIL || 'SOFISAM <onboarding@resend.dev>';
 
-    const resendConfigured = Boolean(resendApiKey && !resendApiKey.includes('REPLACE_WITH'));
-    const webhookSecretConfigured = Boolean(
-      webhookSecret && !webhookSecret.includes('REPLACE_WITH')
-    );
+    const resendConfigured = isConfiguredResendApiKey(resendApiKey);
+    const webhookSecretConfigured = isConfiguredResendWebhookSecret(webhookSecret);
 
     const now = new Date();
     const past24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
@@ -168,10 +170,8 @@ export async function GET() {
       },
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error fetching email health:', error);
     return NextResponse.json({ error: 'Failed to retrieve email health' }, { status: 500 });
   }

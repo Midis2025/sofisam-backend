@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { DashboardLayout } from '@/components/layout/DashboardLayout';
+import { DashboardLayout, useAdminSession } from '@/components/layout/DashboardLayout';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import {
@@ -12,56 +12,54 @@ import {
 } from 'lucide-react';
 import { EmailMonitoringSection } from '@/components/emails/EmailMonitoringSection';
 
-export default function SettingsPage() {
+function SettingsContent() {
+  const admin = useAdminSession();
+
   return (
-    <DashboardLayout
-      title="System Configuration &amp; Monitoring"
-      subtitle="Administrator credentials, environment health, API connectivity, and Resend delivery"
-    >
-      <div className="space-y-8 max-w-6xl">
-        {/* Administrator Profile & Security */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-[#C7A46A]" />
-              <CardTitle>Single Administrator Credential</CardTitle>
-            </div>
-            <span className="text-xs text-[#2B6B48] font-medium flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Active Administrator Session
-            </span>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <p className="text-xs text-[#66625B]">
-              As specified in the architecture brief, SOFISAM operates under a single verified
-              administrator account. Public registration is permanently disabled.
-            </p>
+    <div className="space-y-8 max-w-6xl">
+      {/* Administrator Profile & Security */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Shield className="w-4 h-4 text-[#C7A46A]" />
+            <CardTitle>Super Administrator Credential</CardTitle>
+          </div>
+          <span className="text-xs text-[#2B6B48] font-medium flex items-center gap-1">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            Active Super Admin Session
+          </span>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <p className="text-xs text-[#66625B]">
+            System configuration and email infrastructure controls are restricted to the
+            verified Super Administrator. Public registration is permanently locked after setup.
+          </p>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#171717] mb-1">
-                  Primary Admin Email
-                </label>
-                <Input
-                  type="email"
-                  defaultValue="admin@sofisam.com"
-                  readOnly
-                  className="bg-[#F6F2EA] cursor-not-allowed border-[#DED7CA] text-[#171717]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#171717] mb-1">
-                  Role Classification
-                </label>
-                <Input
-                  type="text"
-                  defaultValue="Principal System Administrator"
-                  readOnly
-                  className="bg-[#F6F2EA] cursor-not-allowed border-[#DED7CA] text-[#171717]"
-                />
-              </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#171717] mb-1">
+                Primary Admin Email
+              </label>
+              <Input
+                type="email"
+                value={admin?.email || ''}
+                readOnly
+                className="bg-[#F6F2EA] cursor-not-allowed border-[#DED7CA] text-[#171717]"
+              />
             </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#171717] mb-1">
+                Role Classification
+              </label>
+              <Input
+                type="text"
+                value={admin?.role === 'super_admin' ? 'Super Administrator (super_admin)' : 'Administrator'}
+                readOnly
+                className="bg-[#F6F2EA] cursor-not-allowed border-[#DED7CA] text-[#171717]"
+              />
+            </div>
+          </div>
 
             <div className="pt-4 border-t border-[#DED7CA] flex items-center justify-between">
               <div className="text-xs text-[#66625B]">
@@ -175,8 +173,19 @@ export default function SettingsPage() {
               </div>
             </CardContent>
           </Card>
-        </div>
       </div>
+    </div>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <DashboardLayout
+      title="System Configuration &amp; Monitoring"
+      subtitle="Administrator credentials, environment health, API connectivity, and Resend delivery"
+      requiredRole="super_admin"
+    >
+      <SettingsContent />
     </DashboardLayout>
   );
 }

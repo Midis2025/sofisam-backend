@@ -9,6 +9,7 @@ import {
   MailCheck,
   Mail,
   Settings,
+  Users,
   Shield,
   ExternalLink,
   ChevronRight,
@@ -16,10 +17,12 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SOFISAM_WHITE_LOGO_BASE64 } from '@/lib/branding';
+import { AdminUser } from '@/types';
 
 interface SidebarProps {
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
+  admin?: AdminUser | null;
 }
 
 const navItems = [
@@ -27,32 +30,47 @@ const navItems = [
     name: 'Dashboard',
     href: '/dashboard',
     icon: LayoutDashboard,
+    requiredRole: 'admin' as const,
   },
   {
     name: 'All Enquiries',
     href: '/enquiries',
     icon: Inbox,
     badge: 'New',
+    requiredRole: 'admin' as const,
   },
   {
     name: 'Newsletter Subscribers',
     href: '/newsletter',
     icon: MailCheck,
+    requiredRole: 'admin' as const,
   },
   {
     name: 'Email Delivery',
     href: '/emails',
     icon: Mail,
+    requiredRole: 'super_admin' as const,
+  },
+  {
+    name: 'Users',
+    href: '/users',
+    icon: Users,
+    requiredRole: 'super_admin' as const,
   },
   {
     name: 'Settings',
     href: '/settings',
     icon: Settings,
+    requiredRole: 'super_admin' as const,
   },
 ];
 
-export function Sidebar({ isMobileOpen, onCloseMobile }: SidebarProps) {
+export function Sidebar({ isMobileOpen, onCloseMobile, admin }: SidebarProps) {
   const pathname = usePathname();
+  const isSuperAdmin = admin?.role === 'super_admin';
+  const visibleNavItems = navItems.filter(
+    (item) => item.requiredRole === 'admin' || isSuperAdmin
+  );
 
   const navContent = (
     <div className="flex h-full flex-col justify-between bg-[#0B0B0D] text-[#F2EEE6] select-none border-r border-[#222120]">
@@ -97,7 +115,7 @@ export function Sidebar({ isMobileOpen, onCloseMobile }: SidebarProps) {
             Operations
           </div>
           <nav className="space-y-1.5">
-            {navItems.map((item) => {
+            {visibleNavItems.map((item) => {
               const isActive =
                 item.href === '/dashboard'
                   ? pathname === '/dashboard'
@@ -159,7 +177,7 @@ export function Sidebar({ isMobileOpen, onCloseMobile }: SidebarProps) {
         {/* Security indicator */}
         <div className="flex items-center gap-2 px-3 py-1.5 text-[11px] text-[#847E75]">
           <Shield className="w-3.5 h-3.5 text-[#2B6B48]" />
-          <span>Single-Admin Active</span>
+          <span>{isSuperAdmin ? 'Super Admin Active' : 'Admin Session Active'}</span>
         </div>
       </div>
     </div>

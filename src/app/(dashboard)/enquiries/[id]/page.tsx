@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { EnquiryDetails } from '@/components/enquiries/EnquiryDetails';
 import connectToDatabase from '@/lib/mongodb';
+import { getCurrentAdmin } from '@/lib/auth';
 import Enquiry from '@/models/Enquiry';
 import { Enquiry as EnquiryType } from '@/types';
 
@@ -14,6 +15,15 @@ interface PageProps {
 }
 
 async function EnquiryContent({ params }: PageProps) {
+  const admin = await getCurrentAdmin();
+  if (!admin) {
+    return (
+      <DashboardLayout title="Enquiry Details" subtitle="Verifying session">
+        <div />
+      </DashboardLayout>
+    );
+  }
+
   const { id } = await params;
   await connectToDatabase();
 

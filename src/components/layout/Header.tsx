@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Menu,
@@ -12,45 +12,22 @@ import {
   ShieldCheck,
   CheckCircle2,
 } from 'lucide-react';
+import { AdminUser } from '@/types';
 
 interface HeaderProps {
   onOpenMobileMenu: () => void;
   title?: string;
   subtitle?: string;
+  admin?: AdminUser | null;
 }
 
-export function Header({ onOpenMobileMenu, title = 'Dashboard Overview', subtitle }: HeaderProps) {
+export function Header({ onOpenMobileMenu, title = 'Dashboard Overview', subtitle, admin }: HeaderProps) {
   const router = useRouter();
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [admin, setAdmin] = useState<{ name: string; email: string }>({
-    name: 'Administrator',
-    email: 'admin@sofisam.com',
-  });
-
-  useEffect(() => {
-    let isMounted = true;
-    async function loadAdminProfile() {
-      try {
-        const res = await fetch('/api/admin/me');
-        if (res.ok) {
-          const data = await res.json();
-          if (data.admin && isMounted) {
-            setAdmin({
-              name: data.admin.name || 'Administrator',
-              email: data.admin.email || 'admin@sofisam.com',
-            });
-          }
-        }
-      } catch {
-        // Fallback to default state
-      }
-    }
-    loadAdminProfile();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  const displayName = admin?.name || 'Administrator';
+  const displayEmail = admin?.email || '';
+  const isSuperAdmin = admin?.role === 'super_admin';
 
   const handleLogout = async () => {
     try {
@@ -162,11 +139,11 @@ export function Header({ onOpenMobileMenu, title = 'Dashboard Overview', subtitl
             className="flex items-center gap-2.5 p-1 rounded-lg hover:bg-[#F6F2EA] transition-colors"
           >
             <div className="w-8 h-8 rounded-full bg-[#0B0B0D] text-[#C7A46A] flex items-center justify-center font-semibold text-xs border border-[#C7A46A]/30">
-              {getInitials(admin.name)}
+              {getInitials(displayName)}
             </div>
             <div className="hidden sm:block text-left">
-              <div className="text-xs font-semibold text-[#171717] leading-none">{admin.name}</div>
-              <div className="text-[10px] text-[#66625B] mt-0.5 leading-none">{admin.email}</div>
+              <div className="text-xs font-semibold text-[#171717] leading-none">{displayName}</div>
+              <div className="text-[10px] text-[#66625B] mt-0.5 leading-none">{displayEmail}</div>
             </div>
             <ChevronDown className="w-3.5 h-3.5 text-[#66625B]" />
           </button>
@@ -174,23 +151,25 @@ export function Header({ onOpenMobileMenu, title = 'Dashboard Overview', subtitl
           {profileDropdownOpen && (
             <div className="absolute right-0 mt-2 w-56 rounded-xl bg-white py-1.5 shadow-xl border border-[#DED7CA] animate-in fade-in zoom-in-95 duration-150">
               <div className="px-4 py-2 border-b border-[#DED7CA]">
-                <p className="text-xs font-semibold text-[#171717]">{admin.name}</p>
-                <p className="text-[11px] text-[#66625B] truncate">{admin.email}</p>
+                <p className="text-xs font-semibold text-[#171717]">{displayName}</p>
+                <p className="text-[11px] text-[#66625B] truncate">{displayEmail}</p>
                 <div className="flex items-center gap-1 text-[10px] text-[#2B6B48] font-medium mt-1">
                   <ShieldCheck className="w-3 h-3" />
-                  Authenticated Session
+                  {isSuperAdmin ? 'Super Administrator' : 'Administrator'}
                 </div>
               </div>
 
-              <div className="py-1">
-                <button
-                  onClick={() => router.push('/settings')}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-xs text-[#171717] hover:bg-[#F6F2EA] transition-colors"
-                >
-                  <User className="w-4 h-4 text-[#66625B]" />
-                  Security Settings
-                </button>
-              </div>
+              {isSuperAdmin && (
+                <div className="py-1">
+                  <button
+                    onClick={() => router.push('/settings')}
+                    className="flex w-full items-center gap-2 px-4 py-2 text-xs text-[#171717] hover:bg-[#F6F2EA] transition-colors"
+                  >
+                    <User className="w-4 h-4 text-[#66625B]" />
+                    Security Settings
+                  </button>
+                </div>
+              )}
 
               <div className="border-t border-[#DED7CA] pt-1">
                 <button

@@ -7,12 +7,12 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     if (!process.env.MONGODB_URI) {
+      console.error('Database health-check failed: MONGODB_URI environment variable is not defined.');
       return NextResponse.json(
         {
           success: false,
           database: 'disconnected',
-          category: 'Missing environment variable',
-          message: 'MONGODB_URI environment variable is not defined.',
+          message: 'Database service unavailable',
         },
         { status: 503 }
       );
@@ -23,12 +23,12 @@ export async function GET() {
 
     const db = mongoose.connection.db;
     if (!db) {
+      console.error('Database health-check failed: Database instance not initialized.');
       return NextResponse.json(
         {
           success: false,
           database: 'disconnected',
-          category: 'Database unavailable',
-          message: 'Database instance not initialized.',
+          message: 'Database service unavailable',
         },
         { status: 503 }
       );
@@ -37,12 +37,12 @@ export async function GET() {
     // Execute real database ping
     const pingResult = await db.command({ ping: 1 });
     if (pingResult.ok !== 1) {
+      console.error('Database health-check failed: MongoDB ping command did not return success status.');
       return NextResponse.json(
         {
           success: false,
           database: 'disconnected',
-          category: 'Database unavailable',
-          message: 'MongoDB ping command did not return success status.',
+          message: 'Database service unavailable',
         },
         { status: 503 }
       );
@@ -54,8 +54,7 @@ export async function GET() {
       {
         success: true,
         database: 'connected',
-        databaseName: mongoose.connection.name || 'sofisam_admin',
-        message: 'MongoDB Atlas connection successful',
+        message: 'Database connection healthy',
       },
       { status: 200 }
     );
@@ -67,9 +66,7 @@ export async function GET() {
       {
         success: false,
         database: 'disconnected',
-        category: classified.category,
-        message: 'MongoDB connection failed',
-        diagnostic: classified.diagnostic,
+        message: 'Database service unavailable',
       },
       { status: 503 }
     );

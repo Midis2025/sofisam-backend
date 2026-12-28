@@ -29,6 +29,21 @@ export function EmailTypeBadge({ type }: EmailTypeBadgeProps) {
         </span>
       );
 
+    case 'admin_invitation':
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-[#C7A46A]/20 text-[#7A5D33] border border-[#C7A46A]/35">
+          Invitation
+        </span>
+      );
+
+    case 'admin_password_reset':
+    case 'admin_password_changed':
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-[#C07D2B] border border-amber-200">
+          Security
+        </span>
+      );
+
     default:
       return (
         <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-[#F6F2EA] text-[#66625B] border border-[#DED7CA]">

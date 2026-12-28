@@ -3,7 +3,9 @@ import { z } from 'zod';
 import connectToDatabase from '@/lib/mongodb';
 import Enquiry from '@/models/Enquiry';
 import { getCorsHeaders, handleCorsPreflight } from '@/lib/cors';
-import { checkRateLimit, recordFailedAttempt } from '@/lib/rateLimit';
+import { safeParseJsonObject } from '@/lib/validation';
+import { checkRateLimit, getClientIp, getRateLimitKey, recordFailedAttempt } from '@/lib/rateLimit';
+import { scheduleBackgroundTask } from '@/lib/background';
 import { sendEnquiryEmails } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
@@ -38,12 +40,22 @@ export async function POST(request: NextRequest) {
   const corsHeaders = getCorsHeaders(origin);
 
   try {
-    const forwardedFor = request.headers.get('x-forwarded-for');
-    const realIp = request.headers.get('x-real-ip');
-    const clientIp = forwardedFor ? forwardedFor.split(',')[0].trim() : realIp || '127.0.0.1';
+    const clientIp = getClientIp(request);
+    const rateLimitKey = getRateLimitKey('publicPrivateEnquiry', clientIp);
 
-    // Rate limiting: max 10 submissions per 15 minutes per IP
-    const rateLimit = await checkRateLimit(`public_enq_${clientIp}`);
+    // Connect to database BEFORE rate-limit check so cold starts evaluate persistent MongoDB records
+    try {
+      await connectToDatabase();
+    } catch (dbErr: unknown) {
+      console.error('Database connection failed in public private enquiry route:', dbErr);
+      return NextResponse.json(
+        { error: 'Database service unavailable. Please try again later.' },
+        { status: 503, headers: corsHeaders }
+      );
+    }
+
+    // Rate limiting: max 5 invalid attempts per 15 minutes per IP (see src/lib/rateLimit.ts)
+    const rateLimit = await checkRateLimit(rateLimitKey);
     if (!rateLimit.allowed) {
       return NextResponse.json(
         { error: 'Too many submissions. Please wait before submitting another enquiry.' },
@@ -51,10 +63,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const parsedJson = await safeParseJsonObject(request, 'Invalid enquiry submission payload.');
+    if (!parsedJson.success) {
+      return NextResponse.json(
+        { error: parsedJson.error },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    const body = parsedJson.data;
 
     // Honeypot check: bots that fill hidden fields get silently dropped
-    if (body._hp && body._hp.trim().length > 0) {
+    if (typeof body._hp === 'string' && body._hp.trim().length > 0) {
       console.warn(`[Bot Detected] Honeypot triggered from IP ${clientIp}`);
       return NextResponse.json(
         { success: true, message: 'Enquiry received successfully.' },
@@ -64,7 +84,7 @@ export async function POST(request: NextRequest) {
 
     const parsed = privateEnquirySchema.safeParse(body);
     if (!parsed.success) {
-      await recordFailedAttempt(`public_enq_${clientIp}`);
+      await recordFailedAttempt(rateLimitKey);
       const firstErr = parsed.error.issues[0]?.message || 'Invalid enquiry submission.';
       return NextResponse.json({ error: firstErr }, { status: 400, headers: corsHeaders });
     }
@@ -80,9 +100,6 @@ export async function POST(request: NextRequest) {
 
     const org = data.organisation || data.company || '';
     const interest = data.areaOfInterest || data.area || 'Strategic Advisory';
-
-    // Connect to database
-    await connectToDatabase();
 
     // Generate unique reference
     let reference = generateReference();
@@ -118,27 +135,24 @@ export async function POST(request: NextRequest) {
 
     await newEnquiry.save();
 
-    // 2. Dispatch notifications asynchronously without blocking response
-    sendEnquiryEmails({
-      referenceId: reference,
-      formType: 'private_enquiry',
-      name: clientName,
-      email: data.email,
-      organisation: org,
-      areaOfInterest: interest,
-      message: data.message,
-      submittedAt: submittedDate,
-      sourcePage: data.sourcePage || 'https://sofisam-seven.vercel.app/',
-    })
-      .then(async (emailRes) => {
-        await Enquiry.updateOne(
-          { enquiryReference: reference },
-          { $set: { emailStatus: emailRes } }
-        );
-      })
-      .catch((err) => {
-        console.error(`[Email Dispatch Error] For reference ${reference}:`, err);
+    // 2. Schedule notifications via Next.js after() so serverless finishes transmission
+    scheduleBackgroundTask(`private-enquiry-email:${reference}`, async () => {
+      const emailRes = await sendEnquiryEmails({
+        referenceId: reference,
+        formType: 'private_enquiry',
+        name: clientName,
+        email: data.email,
+        organisation: org,
+        areaOfInterest: interest,
+        message: data.message,
+        submittedAt: submittedDate,
+        sourcePage: data.sourcePage || 'https://sofisam-seven.vercel.app/',
       });
+      await Enquiry.updateOne(
+        { enquiryReference: reference },
+        { $set: { emailStatus: emailRes } }
+      );
+    });
 
     return NextResponse.json(
       {

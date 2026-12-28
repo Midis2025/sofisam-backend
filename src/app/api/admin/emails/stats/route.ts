@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth';
+import { requireSuperAdmin, toAuthErrorResponse } from '@/lib/auth';
 import connectToDatabase from '@/lib/mongodb';
 import EmailLog from '@/models/EmailLog';
 
@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireSuperAdmin();
     await connectToDatabase();
 
     const { searchParams } = new URL(req.url);
@@ -245,10 +245,8 @@ export async function GET(req: NextRequest) {
       period,
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error fetching email stats:', error);
     return NextResponse.json({ error: 'Failed to load email statistics' }, { status: 500 });
   }

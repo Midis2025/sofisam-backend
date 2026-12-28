@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth';
+import { requireSuperAdmin, toAuthErrorResponse } from '@/lib/auth';
+import { verifyAdminCsrf } from '@/lib/csrf';
 import {
   getAdminRecipient,
   getSenderEmail,
@@ -29,7 +30,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  */
 export async function GET(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireSuperAdmin();
 
     const templateType = req.nextUrl?.searchParams?.get('template') || 'admin';
     const recipient = getAdminRecipient();
@@ -86,10 +87,8 @@ export async function GET(req: NextRequest) {
       renderedText: text,
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized: Admin authentication required' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('[Email Preview] Failed to generate email preview:', error);
     return NextResponse.json(
       { error: 'Failed to generate email template preview' },
@@ -104,7 +103,12 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
-    const admin = await requireAdmin();
+    const csrfError = verifyAdminCsrf(req);
+    if (csrfError) {
+      return csrfError;
+    }
+
+    const admin = await requireSuperAdmin();
 
     let customRecipient: string | undefined;
     let templateTarget: 'admin' | 'thank_you' = 'admin';
@@ -180,10 +184,8 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized: Admin authentication required' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('[Test Contact Email] Uncaught error during test email processing:', error);
     return NextResponse.json(
       { error: 'Internal server error while processing test email' },

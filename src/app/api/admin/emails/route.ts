@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth';
+import { requireSuperAdmin, toAuthErrorResponse } from '@/lib/auth';
 import connectToDatabase from '@/lib/mongodb';
 import EmailLog from '@/models/EmailLog';
+import { parsePaginationParams } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAdmin();
+    await requireSuperAdmin();
     await connectToDatabase();
 
     const { searchParams } = new URL(req.url);
@@ -16,8 +17,10 @@ export async function GET(req: NextRequest) {
     const emailType = searchParams.get('type') || searchParams.get('emailType');
     const dateRange = searchParams.get('dateRange');
     const sortBy = searchParams.get('sortBy') || 'newest';
-    const page = Math.max(parseInt(searchParams.get('page') || '1', 10), 1);
-    const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '10', 10), 1), 100);
+    const { page, limit, skip } = parsePaginationParams(searchParams, {
+      defaultLimit: 10,
+      maxLimit: 100,
+    });
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const filter: Record<string, any> = {};
@@ -63,8 +66,6 @@ export async function GET(req: NextRequest) {
 
     const sortOrder: Record<string, 1 | -1> =
       sortBy === 'oldest' ? { createdAt: 1 } : { createdAt: -1 };
-
-    const skip = (page - 1) * limit;
 
     const [total, emailDocs] = await Promise.all([
       EmailLog.countDocuments(filter),
@@ -126,10 +127,8 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error fetching email activity logs:', error);
     return NextResponse.json({ error: 'Failed to load email activity' }, { status: 500 });
   }

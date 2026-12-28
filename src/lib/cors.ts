@@ -1,25 +1,55 @@
 import { NextResponse } from 'next/server';
 
-const ALLOWED_ORIGINS = [
+const PRODUCTION_ALLOWED_ORIGINS = [
   'https://sofisam-seven.vercel.app',
   'https://www.sofisam.com',
   'https://sofisam.com',
-  process.env.FRONTEND_URL,
-  process.env.NEXT_PUBLIC_APP_URL,
+];
+
+const LOCAL_DEV_ORIGINS = [
   'http://localhost:3000',
   'http://localhost:3001',
-].filter(Boolean) as string[];
+];
+
+function isLocalhostOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    return (
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '[::1]'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function getAllowedOrigins(): string[] {
+  const isProduction = process.env.NODE_ENV === 'production';
+  const candidates = [
+    ...PRODUCTION_ALLOWED_ORIGINS,
+    process.env.FRONTEND_URL?.trim(),
+    process.env.NEXT_PUBLIC_APP_URL?.trim(),
+    ...(isProduction ? [] : LOCAL_DEV_ORIGINS),
+  ].filter((origin): origin is string => Boolean(origin));
+
+  const deduplicated = Array.from(new Set(candidates));
+  return isProduction
+    ? deduplicated.filter((origin) => !isLocalhostOrigin(origin))
+    : deduplicated;
+}
 
 export function getCorsHeaders(origin: string | null): Record<string, string> {
-  const isAllowed = origin && ALLOWED_ORIGINS.some((allowed) => allowed === origin);
-  const allowOrigin = isAllowed ? origin : ALLOWED_ORIGINS[0];
+  const allowedOrigins = getAllowedOrigins();
+  const isAllowed = Boolean(origin && allowedOrigins.includes(origin));
+  const allowOrigin = isAllowed && origin ? origin : PRODUCTION_ALLOWED_ORIGINS[0];
 
   return {
     'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
-    'Access-Control-Allow-Credentials': 'true',
     'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
   };
 }
 

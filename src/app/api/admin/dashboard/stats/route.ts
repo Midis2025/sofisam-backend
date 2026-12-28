@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdmin, toAuthErrorResponse } from '@/lib/auth';
 import connectToDatabase from '@/lib/mongodb';
 import Enquiry from '@/models/Enquiry';
 import NewsletterSubscriber from '@/models/NewsletterSubscriber';
@@ -76,10 +76,8 @@ export async function GET() {
       },
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
-    if (err?.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authErr = toAuthErrorResponse(error);
+    if (authErr) return authErr;
     console.error('Error fetching dashboard stats:', error);
     return NextResponse.json({ error: 'Failed to load statistics' }, { status: 500 });
   }
